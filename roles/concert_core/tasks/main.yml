@@ -280,14 +280,24 @@
       register: setup_output
       changed_when: true
   rescue:
+    - name: Display setup script stdout on failure
+      ansible.builtin.debug:
+        msg: "{{ setup_output.stdout_lines | default(['(no stdout captured)']) }}"
+
+    - name: Display setup script stderr on failure
+      ansible.builtin.debug:
+        msg: "{{ setup_output.stderr_lines | default(['(no stderr captured)']) }}"
+
     - name: Read latest installation log file
       ansible.builtin.shell: |
         LATEST_LOG=$(ls -t {{ concert_install_dir }}/logs/*.log 2>/dev/null | head -n 1)
         if [ -n "$LATEST_LOG" ] && [ -f "$LATEST_LOG" ]; then
           echo "==================== LATEST LOG: $LATEST_LOG ===================="
-          tail -n 150 "$LATEST_LOG"
+          tail -n 300 "$LATEST_LOG"
         else
           echo "No log file found under {{ concert_install_dir }}/logs/"
+          echo "Listing contents of logs directory (if any):"
+          ls -la {{ concert_install_dir }}/logs/ 2>/dev/null || echo "(logs directory does not exist)"
         fi
       register: detailed_log_output
       changed_when: false
