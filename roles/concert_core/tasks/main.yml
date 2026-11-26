@@ -219,6 +219,8 @@
     regexp: "^{{ item.key }}="
     line: "{{ item.key }}={{ item.value }}"
   loop:
+    - { key: "DEFAULT_ADMIN_USERNAME", value: "{{ concert_admin_username }}" }
+    - { key: "DEFAULT_ADMIN_PASSWORD", value: "{{ concert_admin_password }}" }
     - { key: "REG_USER", value: "{{ ibm_entitlement_user }}" }
     - { key: "IMAGE_REGISTRY_PREFIX", value: "cp.icr.io/cp" }
     - { key: "SKIP_DISK_SPACE_CHECK", value: "true" }
