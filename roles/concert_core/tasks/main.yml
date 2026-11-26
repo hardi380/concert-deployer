@@ -7,7 +7,7 @@
 
 - name: Generate random Concert admin password if not provided
   ansible.builtin.set_fact:
-    concert_admin_password: "{{ lookup('community.general.random_string', length=16, special=false) }}!A1"
+    concert_admin_password: "Crt-{{ lookup('community.general.random_string', length=12, upper=true, lower=true, digits=true, special=false) }}1!"
   when: concert_admin_password | length == 0
 
 - name: Create Concert Admin Credentials Secret
