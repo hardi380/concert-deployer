@@ -8,6 +8,14 @@
 #    or run: oc apply -f ocp-job-installer.yaml
 # 3. Follow the installation progress with:
 #    oc logs -f job/ibm-concert-deployer -n ibm-concert-installer
+# 4. Logs are also saved persistently on the PVC 'concert-installer-logs'
+#    (mounted at /logs, one file per pod: install-<timestamp>-<pod-name>.log).
+#    The PVC survives Job/pod deletion. To read the files afterwards:
+#      oc run log-reader -n ibm-concert-installer --restart=Never \
+#        --image=registry.access.redhat.com/ubi9/ubi-minimal:latest \
+#        --overrides='{"spec":{"containers":[{"name":"log-reader","image":"registry.access.redhat.com/ubi9/ubi-minimal:latest","command":["sleep","3600"],"volumeMounts":[{"name":"logs","mountPath":"/logs"}]}],"volumes":[{"name":"logs","persistentVolumeClaim":{"claimName":"concert-installer-logs"}}]}}'
+#      oc exec -n ibm-concert-installer log-reader -- ls /logs
+#      oc exec -n ibm-concert-installer log-reader -- cat /logs/<file>.log
 # ==============================================================================
 
 apiVersion: v1
@@ -29,12 +37,12 @@ stringData:
   # [REQUIRED] Paste your IBM Entitlement Key below:
   # Obtain key from: https://myibm.ibm.com/products-services/containerlibrary
   # ----------------------------------------------------------------------------
-  IBM_ENTITLEMENT_KEY: "PASTE_YOUR_IBM_ENTITLEMENT_KEY_HERE"
+  IBM_ENTITLEMENT_KEY: ""
 
   # ----------------------------------------------------------------------------
   # [OPTIONAL] Admin Username and Password for IBM Concert UI
   # ----------------------------------------------------------------------------
-  CONCERT_ADMIN_USERNAME: "concert-admin"
+  CONCERT_ADMIN_USERNAME: ""
   CONCERT_ADMIN_PASSWORD: ""
 
   # [OPTIONAL] If using a private GitHub repository for the Ansible playbooks:
@@ -61,7 +69,7 @@ data:
   WORKFLOWS_NAMESPACE: "ibm-concert-workflows"
 
   # IBM Concert Version to install (e.g. v3.1.0)
-  CONCERT_VERSION: "v3.1.0"
+  CONCERT_VERSION: "v3.0.1.1"
   CONCERT_LICENSE_ACCEPT: "true"
 
   # Components to install together:
@@ -81,6 +89,20 @@ kind: ServiceAccount
 metadata:
   name: concert-deployer-sa
   namespace: ibm-concert-installer
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: concert-installer-logs
+  namespace: ibm-concert-installer
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  # storageClassName: ""  # Uncomment and set if the cluster has no default StorageClass
 
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -127,7 +149,15 @@ spec:
             - /bin/bash
             - -c
             - |
-              set -e
+              set -eo pipefail
+
+              # Persist all output (stdout+stderr) to the PVC while still printing to the pod log
+              LOG_DIR="/logs"
+              LOG_FILE="${LOG_DIR}/install-$(date -u +%Y%m%dT%H%M%SZ)-${HOSTNAME}.log"
+              mkdir -p "${LOG_DIR}"
+              exec > >(tee -a "${LOG_FILE}") 2>&1
+              echo "Saving installer log to ${LOG_FILE}"
+
               echo "===================================================================="
               echo "  IBM Concert Automated Installer on OpenShift"
               echo "===================================================================="
@@ -174,6 +204,9 @@ spec:
               echo "===================================================================="
               echo "  IBM Concert Installation Execution Finished Successfully!         "
               echo "===================================================================="
+          volumeMounts:
+            - name: install-logs
+              mountPath: /logs
           resources:
             requests:
               cpu: "500m"
@@ -186,3 +219,7 @@ spec:
             capabilities:
               drop:
                 - ALL
+      volumes:
+        - name: install-logs
+          persistentVolumeClaim:
+            claimName: concert-installer-logs
