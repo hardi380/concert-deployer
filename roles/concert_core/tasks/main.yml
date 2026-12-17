@@ -312,6 +312,33 @@
       ansible.builtin.fail:
         msg: "IBM Concert setup failed. Review the detailed log output above."
 
+- name: Ensure OpenShift Routes exist for Hub, Concert and DataApps
+  # Older packages (e.g. v3.0.1.x) never create these routes from 'setup', and newer ones
+  # only do so when their OpenShift detection succeeds. Only the Workflows chart creates
+  # its own route, so create the missing ones with the packaged ocp-route.sh scripts.
+  ansible.builtin.include_tasks: ensure_route.yml
+  loop:
+    - name: solis-hub
+      namespace: "{{ hub_namespace }}"
+      scripts:
+        - "{{ concert_install_dir }}/concert-hub/bin/ocp-route.sh"
+    - name: concert
+      namespace: "{{ concert_namespace }}"
+      scripts:
+        - "{{ concert_install_dir }}/concert/k8s/ocp-route.sh"
+        - "{{ concert_install_dir }}/ibm-concert-k8s/ocp-route.sh"
+    - name: dataapps
+      namespace: "{{ dataapps_namespace }}"
+      scripts:
+        - "{{ concert_install_dir }}/dataapps/k8s/ocp-route.sh"
+        - "{{ concert_install_dir }}/ibm-dataapps-k8s/ocp-route.sh"
+  loop_control:
+    label: "{{ item.namespace }}/{{ item.name }}"
+  when: >-
+    item.name == 'solis-hub'
+    or (item.name == 'concert' and enable_concert_protect)
+    or (item.name == 'dataapps' and enable_concert_dataapps)
+
 - name: Wait for IBM Concert Deployments to be Created and Ready
   kubernetes.core.k8s_info:
     api_version: apps/v1

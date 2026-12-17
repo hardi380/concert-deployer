@@ -1,0 +1,42 @@
+---
+# Creates the OpenShift Route "item.name" in "item.namespace" if it does not exist yet,
+# using the first available packaged ocp-route.sh script from "item.scripts".
+
+- name: "Check for existing Route {{ item.namespace }}/{{ item.name }}"
+  kubernetes.core.k8s_info:
+    api_version: route.openshift.io/v1
+    kind: Route
+    name: "{{ item.name }}"
+    namespace: "{{ item.namespace }}"
+  register: existing_route
+
+- name: "Create Route {{ item.namespace }}/{{ item.name }} using packaged ocp-route.sh"
+  ansible.builtin.shell: |
+    for script in {{ item.scripts | map('quote') | join(' ') }}; do
+      if [ -f "$script" ]; then
+        echo "Using $script"
+        bash "$script" {{ item.namespace | quote }}
+        exit $?
+      fi
+    done
+    echo "No ocp-route.sh found in the installer package for {{ item.name }}" >&2
+    exit 1
+  args:
+    executable: /bin/bash
+  environment:
+    KUBECONFIG: "{{ '/tmp/kubeconfig' if ('/tmp/kubeconfig' is file) else (lookup('env', 'KUBECONFIG') | default('', true)) }}"
+    PATH: "/tmp/bin:/opt/app-root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:{{ ansible_env.PATH | default(lookup('env', 'PATH')) }}"
+  register: route_create
+  failed_when: false
+  changed_when: route_create.rc == 0
+  when: existing_route.resources | length == 0
+
+- name: "Report Route creation failure for {{ item.namespace }}/{{ item.name }}"
+  ansible.builtin.debug:
+    msg:
+      - "WARNING: Could not create Route {{ item.namespace }}/{{ item.name }} (rc={{ route_create.rc }})."
+      - "{{ route_create.stdout_lines | default([]) }}"
+      - "{{ route_create.stderr_lines | default([]) }}"
+  when:
+    - route_create is not skipped
+    - route_create.rc != 0
